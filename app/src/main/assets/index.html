@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Video</title>
+<meta name="claude:search" content="Turns a video from your device into an ASCII art wallpaper. Choose canvas size, background color, text color, and the video's size and position, then download an MP4 or PNG. Monochrome dot-matrix design.">
+<link href="https://fonts.googleapis.com/css2?family=Doto:wght@700;900&family=Space+Mono&display=swap" rel="stylesheet">
+<style>
+  :root{--bg:#000;--card:#111;--line:#2a2a2a;--fg:#f2f2f2;--dim:#8a8a8a;--red:#d71921}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:13px "Space Mono",ui-monospace,monospace;
+    height:100vh;height:100dvh;display:grid;gap:10px;padding:10px;
+    grid-template:"stage panel" minmax(0,1fr) / minmax(0,1fr) 340px}
+  #stage{grid-area:stage;min-height:0;min-width:0;border:1px solid var(--line);border-radius:24px;padding:14px;
+    display:flex;flex-direction:column;gap:8px;
+    background:radial-gradient(#262626 1px,transparent 1.5px) 0 0/14px 14px}
+  #view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  #out{max-width:100%;max-height:100%;outline:1px solid #555;touch-action:none;cursor:move}
+  #msg{margin:0;text-align:center;color:var(--dim);background:var(--bg)}
+  #panel{grid-area:panel;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+  h1{margin:4px 6px;font:900 30px Doto,monospace;letter-spacing:1px}
+  h1::after{content:"";display:inline-block;width:10px;height:10px;margin-left:8px;border-radius:50%;background:var(--red)}
+  section{background:var(--card);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  h2{margin:0;font:700 15px Doto,monospace;text-transform:uppercase;letter-spacing:2px}
+  label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--dim)}
+  input[type=range]{width:60%;accent-color:var(--red)}
+  input[type=checkbox]{width:18px;height:18px;accent-color:var(--red)}
+  input[type=color]{width:44px;height:32px;border:0;background:none;padding:0}
+  select,input[type=number]{font:inherit;background:#000;color:var(--fg);border:1px solid var(--line);border-radius:99px;padding:7px 12px}
+  input[type=number]{width:90px}
+  button,.pick{font:inherit;text-transform:uppercase;background:transparent;color:var(--fg);border:1px solid #555;border-radius:99px;padding:10px 14px;cursor:pointer;justify-content:center}
+  .pick{display:flex;background:var(--fg);color:#000;border-color:var(--fg)}
+  #rec{background:var(--red);border-color:var(--red)}
+  button:disabled{opacity:.35;cursor:default}
+  [hidden]{display:none!important}
+  @media (max-width:760px){
+    body{grid-template:"panel" minmax(0,1fr) "stage" minmax(0,1fr) / minmax(0,1fr)}
+    h1{font-size:22px}
+  }
+
+  /* basma animasyonları: basınca küçülür ve renk değişir, bırakınca geri gelir */
+  button,.pick{-webkit-tap-highlight-color:transparent;user-select:none;
+    transition:transform .35s cubic-bezier(.3,1.8,.5,1),background-color .3s,color .3s,border-color .3s,opacity .3s}
+  button:not(:disabled):active,.pick:active{transform:scale(.93);background:var(--red);border-color:var(--red);color:#fff;transition-duration:.06s}
+  #rec:not(:disabled):active{background:#fff;border-color:#fff;color:var(--red)}
+  #save:not([hidden]){animation:pop .45s cubic-bezier(.3,1.8,.5,1)}
+  @keyframes pop{from{transform:scale(.7);opacity:0}}
+  input[type=range],input[type=color],input[type=checkbox],select{-webkit-tap-highlight-color:transparent;transition:transform .2s,border-color .2s}
+  input[type=range]:active{transform:scaleY(1.35)}
+  input[type=color]:active,input[type=checkbox]:active,select:active{transform:scale(.9)}
+  select:focus{border-color:var(--red)}
+  #grip{display:none}
+  @media (max-width:760px){
+    body{display:flex;flex-direction:column;gap:8px}
+    #panel{order:1;flex:1}
+    #stage{order:2;flex:none;height:var(--sheet,48dvh);overflow:hidden;padding:0 12px 10px;gap:4px;
+      transition:height .4s cubic-bezier(.25,1.3,.4,1)}
+    #stage.dragging{transition:none}
+    #stage.closed #view{opacity:0}
+    #stage.closed #msg{display:none}
+    #stage.closed{padding-bottom:0;gap:0}
+    #view{transition:opacity .25s}
+    #grip{display:flex;flex:none;height:34px;align-items:center;justify-content:center;touch-action:none;cursor:grab;
+      border:0;border-radius:0;padding:0;background:none}
+    #grip::before{content:"";width:48px;height:5px;border-radius:9px;background:#666;transition:width .2s,background-color .2s}
+    #grip:not(:disabled):active{transform:none;background:none}
+    #grip:active::before{width:80px;background:var(--red)}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+  /* tüm arayüz nokta yazı tipi */
+  body{font:900 14px/1.35 Doto,"Space Mono",ui-monospace,monospace;letter-spacing:.5px}
+  button,.pick,select,input{font:inherit;letter-spacing:inherit}
+</style>
+</head>
+<body>
+<main id="stage">
+  <button id="grip" aria-label="Önizlemeyi aç veya kapat"></button>
+  <div id="view"><canvas id="out" width="1920" height="1080"></canvas></div>
+  <p id="msg">Bir video ya da fotoğraf seç. Sürükleyerek taşıyabilirsin.</p>
+</main>
+<aside id="panel">
+  <h1>ASCII</h1>
+  <label class="pick">+ Video / foto seç<input type="file" id="file" accept="video/*,image/*" hidden></label>
+  <section>
+    <h2>Tuval</h2>
+    <label>Boyut <select id="preset">
+      <option value="1920x1080">1920×1080 (16:9)</option>
+      <option value="2560x1440">2560×1440 (16:9)</option>
+      <option value="1080x1920">1080×1920 (9:16)</option>
+      <option value="1080x2400">1080×2400 (20:9)</option>
+      <option value="1440x1080">1440×1080 (4:3)</option>
+      <option value="1080x1080">1080×1080 (1:1)</option>
+      <option value="custom">Özel</option>
+    </select></label>
+    <label id="custom" hidden><input type="number" id="w" value="1920" min="240" max="3840"> × <input type="number" id="h" value="1080" min="240" max="3840"></label>
+    <label>Arka plan <input type="color" id="bg" value="#000000"></label>
+  </section>
+  <section>
+    <h2>Yerleşim</h2>
+    <label>Büyüklük <b id="sizeText">70%</b><input type="range" id="size" min="10" max="250" value="70"></label>
+    <button id="center">Ortala</button>
+  </section>
+  <section>
+    <h2>Harfler</h2>
+    <label>Detay <input type="range" id="cols" min="40" max="200" value="100"></label>
+    <label>Renk <select id="mode">
+      <option value="color">Orijinal</option>
+      <option value="one">Tek renk</option>
+    </select></label>
+    <label>Tek renk <input type="color" id="ink" value="#ffffff"></label>
+    <label>Tersle (açık arka plan için) <input type="checkbox" id="invert"></label>
+  </section>
+  <section>
+    <h2>Çıktı</h2>
+    <label>Sesi de kaydet <input type="checkbox" id="sound"></label>
+    <button id="play" disabled>Oynat / Durdur</button>
+    <button id="rec" disabled>● Video kaydet</button>
+    <button id="save" hidden>Videoyu indir</button>
+    <button id="html" disabled>HTML olarak indir (harf animasyonu)</button>
+    <button id="png" disabled>Bu kareyi PNG indir</button>
+  </section>
+</aside>
+<video id="vid" playsinline muted loop preload="auto" style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none"></video>
+<script>
+// APK içinde indirme: dosyayı parçalar halinde Android'e aktarır, galeriye yazılır
+window.claude = {use: async () => ({save: async ({filename, data}) => {
+  if (!Android.begin(filename)) throw new Error('dosya açılamadı');
+  for (let i = 0; i < data.size; i += 524288) {
+    const url = await new Promise(done => {
+      const r = new FileReader();
+      r.onload = () => done(r.result);
+      r.readAsDataURL(data.slice(i, i + 524288));
+    });
+    if (!Android.write(url.slice(url.indexOf(',') + 1))) throw new Error('yazılamadı');
+  }
+  if (!Android.end()) throw new Error('kapatılamadı');
+}})};
+</script>
+<script>
+const $ = id => document.getElementById(id);
+const vid = $('vid'), out = $('out'), ctx = out.getContext('2d');
+const small = document.createElement('canvas'), sctx = small.getContext('2d', {willReadFrequently: true});
+const art = document.createElement('canvas'), actx = art.getContext('2d');
+const CHARS = ' .:-=+*xo%#W&@';
+const cache = {};
+const pos = {x: 0, y: 0}; // merkeze göre kayma, tuvalin oranı olarak
+let frame, pixels, url, result, audio, audioDest, recording = false, dirty = true;
+let photo = null; // fotoğraf seçiliyse video yerine bu çizilir
+const srcW = () => photo ? photo.naturalWidth : vid.videoWidth;
+const srcH = () => photo ? photo.naturalHeight : vid.videoHeight;
+
+// her karakter her boyut için bir kez çizilir, sonra piksel olarak kopyalanır
+function glyphs(cw, ch) {
+  return cache[cw] ||= [...CHARS].map(letter => {
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const g = c.getContext('2d', {willReadFrequently: true});
+    g.font = `bold ${Math.round(cw * 1.65)}px "Space Mono", Consolas, Menlo, monospace`;
+    g.textBaseline = 'middle';
+    g.textAlign = 'center';
+    g.fillStyle = '#fff';
+    g.fillText(letter, cw / 2, ch / 2);
+    const d = g.getImageData(0, 0, cw, ch).data, dots = [];
+    for (let i = 0; i < cw * ch; i++) if (d[i * 4 + 3] > 30) dots.push([i % cw, i / cw | 0, d[i * 4 + 3]]);
+    return dots;
+  });
+}
+
+function draw() {
+  ctx.fillStyle = $('bg').value;
+  ctx.fillRect(0, 0, out.width, out.height);
+  if (!srcW() || (!photo && vid.readyState < 2)) return;
+
+  const ratio = srcW() / srcH();
+  const scale = $('size').value / 100;
+  const dw = Math.min(out.width, out.height * ratio) * scale, dh = dw / ratio;
+  const cols = +$('cols').value;
+  const cw = Math.min(16, Math.max(4, Math.round(dw / cols))), ch = Math.round(cw * 1.7);
+  const rows = Math.max(1, Math.round(cols * cw / ratio / ch));
+  if (small.width !== cols || small.height !== rows) { small.width = cols; small.height = rows; }
+  if (art.width !== cols * cw || art.height !== rows * ch) {
+    art.width = cols * cw; art.height = rows * ch;
+    frame = actx.createImageData(art.width, art.height);
+    pixels = new Uint32Array(frame.data.buffer);
+  }
+  sctx.clearRect(0, 0, cols, rows);
+  sctx.imageSmoothingQuality = 'high';
+  sctx.drawImage(photo || vid, 0, 0, cols, rows);
+  const px = sctx.getImageData(0, 0, cols, rows).data;
+  const set = glyphs(cw, ch), W = art.width;
+  const one = $('mode').value === 'one', invert = $('invert').checked;
+  const ink = parseInt($('ink').value.slice(1), 16);
+  pixels.fill(0); // saydam: arka plan rengi görünür
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      const i = (y * cols + x) * 4;
+      let r = px[i], g = px[i + 1], b = px[i + 2];
+      let lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      if (invert) lum = 1 - lum;
+      if (px[i + 3] < 30) lum = 0; // saydam alan boş kalsın
+      const dots = set[Math.round(lum * (CHARS.length - 1))];
+      if (one) { r = ink >> 16; g = ink >> 8 & 255; b = ink & 255; }
+      const rgb = b << 16 | g << 8 | r, base = y * ch * W + x * cw;
+      for (const [dx, dy, a] of dots) pixels[base + dy * W + dx] = a << 24 | rgb;
+    }
+  }
+  actx.putImageData(frame, 0, 0);
+  ctx.drawImage(art, (out.width - dw) / 2 + pos.x * out.width, (out.height - dh) / 2 + pos.y * out.height, dw, dh);
+}
+
+let lastTime = -1;
+(function loop() {
+  if (dirty || vid.currentTime !== lastTime) {
+    dirty = false; lastTime = vid.currentTime; draw();
+  }
+  requestAnimationFrame(loop);
+})();
+document.fonts.load('bold 12px "Space Mono"').then(() => { for (const k in cache) delete cache[k]; dirty = true; });
+
+function resize() {
+  const custom = $('preset').value === 'custom';
+  $('custom').hidden = !custom;
+  const [w, h] = custom ? [$('w').value, $('h').value] : $('preset').value.split('x');
+  const even = n => Math.round(Math.min(3840, Math.max(240, +n || 240)) / 2) * 2;
+  out.width = even(w); out.height = even(h);
+  dirty = true;
+}
+$('preset').onchange = $('w').onchange = $('h').onchange = resize;
+$('panel').addEventListener('input', () => { $('sizeText').textContent = $('size').value + '%'; dirty = true; });
+$('ink').addEventListener('input', () => { $('mode').value = 'one'; dirty = true; });
+$('center').onclick = () => { pos.x = pos.y = 0; dirty = true; };
+
+let drag;
+out.onpointerdown = e => { drag = [e.clientX, e.clientY]; out.setPointerCapture(e.pointerId); };
+out.onpointermove = e => {
+  if (!drag) return;
+  const box = out.getBoundingClientRect();
+  pos.x += (e.clientX - drag[0]) / box.width;
+  pos.y += (e.clientY - drag[1]) / box.height;
+  drag = [e.clientX, e.clientY];
+  dirty = true;
+};
+out.onpointerup = out.onpointercancel = () => drag = null;
+
+$('file').onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (url) URL.revokeObjectURL(url);
+  url = URL.createObjectURL(f);
+  $('save').hidden = true;
+  photo = null;
+  if (f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|heic)$/i.test(f.name)) {
+    vid.pause();
+    vid.removeAttribute('src');
+    vid.load();
+    $('play').disabled = $('rec').disabled = $('html').disabled = $('png').disabled = true;
+    $('msg').textContent = 'Yükleniyor: ' + f.name;
+    const image = new Image(), mine = url;
+    image.onload = () => {
+      if (mine !== url) return;
+      photo = image;
+      dirty = true;
+      $('html').disabled = $('png').disabled = false;
+      $('msg').textContent = 'Fotoğrafı sürükleyerek taşıyabilirsin.';
+    };
+    image.onerror = () => $('msg').textContent = 'Bu fotoğraf açılamadı. JPG ya da PNG dene.';
+    image.src = url;
+    return;
+  }
+  $('play').disabled = $('rec').disabled = $('html').disabled = $('png').disabled = true;
+  vid.muted = true;
+  vid.src = url;
+  $('msg').textContent = 'Yükleniyor: ' + f.name;
+  vid.play().catch(() => {});
+};
+const BAD = 'Bu videonun codec\'i açılamadı (çoğunlukla HEVC). H.264 MP4 olarak dışa aktarıp tekrar dene.';
+vid.onloadeddata = vid.onseeked = () => dirty = true;
+vid.onloadedmetadata = () => {
+  const ok = vid.videoWidth > 0;
+  $('play').disabled = $('rec').disabled = $('html').disabled = $('png').disabled = !ok;
+  $('msg').textContent = ok ? 'Videoyu sürükleyerek taşıyabilirsin.' : BAD;
+};
+vid.onerror = () => $('msg').textContent = BAD;
+$('play').onclick = () => vid.paused ? vid.play() : vid.pause();
+
+async function save(file) {
+  try {
+    const downloads = await window.claude?.use('downloads');
+    if (!downloads) throw new Error('unavailable');
+    await downloads.save(file);
+    $('msg').textContent = 'Kaydedildi.';
+  } catch (err) {
+    $('msg').textContent = 'İndirilemedi (' + (err.code || err.message) + '). Sayfayı tarayıcıda açıp dene.';
+  }
+}
+$('save').onclick = () => save(result);
+$('png').onclick = () => out.toBlob(data => save({filename: 'ascii-duvar-kagidi.png', data}), 'image/png');
+
+function lock(on) {
+  recording = on;
+  for (const id of ['file', 'preset', 'w', 'h', 'sound', 'play', 'rec', 'html', 'png']) $(id).disabled = on;
+  if (!on && photo) $('play').disabled = $('rec').disabled = true;
+}
+
+$('rec').onclick = async () => {
+  if (!window.MediaRecorder || !out.captureStream) {
+    $('msg').textContent = 'Bu tarayıcı video kaydını desteklemiyor. Chrome dene.';
+    return;
+  }
+  lock(true);
+  $('save').hidden = true;
+  const sound = $('sound').checked;
+  if (sound && !audio) {
+    audio = new AudioContext();
+    const src = audio.createMediaElementSource(vid);
+    audioDest = audio.createMediaStreamDestination();
+    src.connect(audio.destination);
+    src.connect(audioDest);
+  }
+  if (audio) await audio.resume();
+  vid.pause();
+  vid.loop = false;
+  vid.muted = !sound;
+  if (vid.currentTime > 0) await new Promise(done => { vid.addEventListener('seeked', done, {once: true}); vid.currentTime = 0; });
+  draw();
+  const stream = new MediaStream([
+    ...out.captureStream(60).getVideoTracks(),
+    ...(sound ? audioDest.stream.getAudioTracks() : [])
+  ]);
+  const type = ['video/mp4;codecs=avc1.640033', 'video/mp4', 'video/webm']
+    .map(t => sound && t.includes('avc1') ? t + ',mp4a.40.2' : t)
+    .find(t => MediaRecorder.isTypeSupported(t));
+  const chunks = [];
+  const recorder = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 12e6});
+  const finish = () => { lock(false); vid.loop = true; vid.muted = true; vid.onended = null; vid.play().catch(() => {}); };
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onerror = () => { finish(); $('msg').textContent = 'Kayıt başarısız. Daha küçük bir tuval boyutu dene.'; };
+  recorder.onstop = () => {
+    finish();
+    const data = new Blob(chunks, {type});
+    if (!data.size) { $('msg').textContent = 'Kayıt boş çıktı. Daha küçük bir tuval boyutu dene.'; return; }
+    result = {filename: 'ascii-duvar-kagidi.' + (type.includes('mp4') ? 'mp4' : 'webm'), data};
+    $('save').textContent = 'Videoyu indir';
+    $('save').hidden = false;
+    $('msg').textContent = 'Kayıt hazır. "Videoyu indir"e bas.';
+  };
+  vid.onended = () => { if (recorder.state !== 'inactive') recorder.stop(); };
+  recorder.start();
+  vid.play();
+  $('msg').textContent = 'Kaydediliyor... Video bitene kadar sayfadan çıkma.';
+};
+
+// --- HTML dışa aktarma: video yok, yalnızca harf kareleri ---
+function player(m) {
+  const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+  const n = m.cols * m.rows, step = n * (m.ink === null ? 3 : 1);
+  const bytes = Uint8Array.from(atob(m.data), c => c.charCodeAt(0));
+  let zoom = 1, panX = 0, panY = 0, dirty = true, paused = false, time = 0, previous, shown = -1;
+  const fit = () => Math.min(innerWidth / m.W, innerHeight / m.H);
+  // yakınlaştırma: harfler her seferinde ekran çözünürlüğünde yeniden yazılır, bozulmaz
+  function zoomAt(x, y, k) {
+    k = Math.min(40, Math.max(1, zoom * k)) / zoom;
+    zoom *= k;
+    panX = (x - innerWidth / 2) * (1 - k) + panX * k;
+    panY = (y - innerHeight / 2) * (1 - k) + panY * k;
+    if (zoom === 1) panX = panY = 0;
+    dirty = true;
+  }
+  addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002))); }, {passive: false});
+  const points = new Map();
+  canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); points.set(e.pointerId, [e.clientX, e.clientY]); };
+  canvas.onpointerup = canvas.onpointercancel = e => points.delete(e.pointerId);
+  canvas.onpointermove = e => {
+    const old = points.get(e.pointerId);
+    if (!old) return;
+    const other = [...points].find(([id]) => id !== e.pointerId);
+    points.set(e.pointerId, [e.clientX, e.clientY]);
+    if (other) {
+      const [x, y] = other[1];
+      const before = Math.hypot(old[0] - x, old[1] - y), after = Math.hypot(e.clientX - x, e.clientY - y);
+      if (before) zoomAt((e.clientX + x) / 2, (e.clientY + y) / 2, after / before);
+    } else if (zoom > 1) {
+      panX += e.clientX - old[0];
+      panY += e.clientY - old[1];
+      dirty = true;
+    }
+  };
+  canvas.ondblclick = () => { zoom = 1; panX = panY = 0; dirty = true; };
+  addEventListener('keydown', e => { if (e.code === 'Space') paused = !paused; });
+  addEventListener('resize', () => dirty = true);
+
+  function render(d, f) {
+    const dpr = devicePixelRatio || 1, w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = m.bg;
+    ctx.fillRect(0, 0, w, h);
+    const s = fit() * zoom;
+    const left = (innerWidth - m.W * s) / 2 + panX, top = (innerHeight - m.H * s) / 2 + panY;
+    const cellW = m.dw / m.cols * s, cellH = m.dh / m.rows * s;
+    const x0 = left + m.x * s, y0 = top + m.y * s;
+    ctx.setTransform(dpr * cellW / m.cw, 0, 0, dpr * cellH / m.ch, dpr * x0, dpr * y0);
+    ctx.font = 'bold ' + m.cw * 1.65 + 'px "Space Mono", Consolas, Menlo, monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (m.ink !== null) ctx.fillStyle = m.ink;
+    // yalnızca ekranda görünen harfler çizilir
+    const c0 = Math.max(0, Math.floor(-x0 / cellW)), c1 = Math.min(m.cols, Math.ceil((innerWidth - x0) / cellW));
+    const r0 = Math.max(0, Math.floor(-y0 / cellH)), r1 = Math.min(m.rows, Math.ceil((innerHeight - y0) / cellH));
+    const o = f * step;
+    let last = -1;
+    for (let r = r0; r < r1; r++) {
+      for (let c = c0; c < c1; c++) {
+        const i = r * m.cols + c, glyph = d[o + i];
+        if (!glyph) continue;
+        if (m.ink === null) {
+          const v = d[o + n + i] | d[o + 2 * n + i] << 8;
+          if (v !== last) {
+            last = v;
+            ctx.fillStyle = 'rgb(' + ((v >> 11) * 255 / 31 | 0) + ',' + ((v >> 5 & 63) * 255 / 63 | 0) + ',' + ((v & 31) * 255 / 31 | 0) + ')';
+          }
+        }
+        ctx.fillText(m.chars[glyph], (c + 0.5) * m.cw, (r + 0.5) * m.ch);
+      }
+    }
+  }
+
+  new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer().then(buffer => {
+    const d = new Uint8Array(buffer);
+    requestAnimationFrame(function loop(now) {
+      if (!paused && previous !== undefined) time += (now - previous) / 1000;
+      previous = now;
+      const f = Math.floor(time * m.fps) % m.count;
+      if (f !== shown || dirty) { shown = f; dirty = false; render(d, f); }
+      requestAnimationFrame(loop);
+    });
+  });
+}
+
+const FPS = 20, MAX_SECONDS = 60;
+const seek = t => new Promise(done => { vid.addEventListener('seeked', done, {once: true}); vid.currentTime = t; });
+
+$('html').onclick = async () => {
+  if (!window.CompressionStream || (!photo && !isFinite(vid.duration))) {
+    $('msg').textContent = 'Bu tarayıcı ya da video HTML aktarımını desteklemiyor.';
+    return;
+  }
+  const wasPlaying = !vid.paused;
+  lock(true);
+  $('panel').inert = true;
+  out.style.pointerEvents = 'none';
+  $('save').hidden = true;
+  vid.pause();
+  try {
+    const count = photo ? 1 : Math.max(1, Math.floor(Math.min(vid.duration, MAX_SECONDS) * FPS));
+    const one = $('mode').value === 'one', invert = $('invert').checked;
+    const chunks = [];
+    let cols, rows, n;
+    for (let f = 0; f < count; f++) {
+      if (!photo) await seek(f / FPS);
+      draw();
+      cols = small.width; rows = small.height; n = cols * rows;
+      const px = sctx.getImageData(0, 0, cols, rows).data;
+      const cells = new Uint8Array(n * (one ? 1 : 3));
+      for (let i = 0; i < n; i++) {
+        const r = px[i * 4], g = px[i * 4 + 1], b = px[i * 4 + 2];
+        let lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        if (invert) lum = 1 - lum;
+        if (px[i * 4 + 3] < 30) lum = 0;
+        const c = cells[i] = Math.round(lum * (CHARS.length - 1));
+        if (!one && c) {
+          const v = r >> 3 << 11 | g >> 2 << 5 | b >> 3;
+          cells[n + i] = v & 255;
+          cells[2 * n + i] = v >> 8;
+        }
+      }
+      chunks.push(cells);
+      $('msg').textContent = `HTML hazırlanıyor: %${Math.round((f + 1) / count * 100)}`;
+    }
+    const zipped = await new Response(new Blob(chunks).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    const base64 = await new Promise(done => {
+      const reader = new FileReader();
+      reader.onload = () => done(reader.result.split(',')[1]);
+      reader.readAsDataURL(zipped);
+    });
+    const ratio = srcW() / srcH();
+    const dw = Math.min(out.width, out.height * ratio) * $('size').value / 100, dh = dw / ratio;
+    const cw = art.width / cols;
+    const meta = {
+      W: out.width, H: out.height, bg: $('bg').value, cols, rows, cw, ch: art.height / rows, count, fps: FPS,
+      x: (out.width - dw) / 2 + pos.x * out.width, y: (out.height - dh) / 2 + pos.y * out.height, dw, dh,
+      ink: one ? $('ink').value : null,
+      chars: CHARS, data: base64
+    };
+    const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ASCII</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:${meta.bg}}canvas{display:block;width:100%;height:100%;touch-action:none}</style></head>
+<body><canvas></canvas><script>(${player})(${JSON.stringify(meta)})<\/script></body></html>`;
+    result = {filename: 'ascii-duvar-kagidi.html', data: new Blob([page], {type: 'text/html'})};
+    $('save').textContent = 'HTML indir';
+    $('save').hidden = false;
+    $('msg').textContent = `HTML hazır (${(result.data.size / 1048576).toFixed(1)} MB)` +
+      (!photo && vid.duration > MAX_SECONDS ? `, ilk ${MAX_SECONDS} saniye alındı.` : '.');
+  } catch (err) {
+    $('msg').textContent = 'HTML hazırlanamadı: ' + err.message;
+  }
+  lock(false);
+  $('panel').inert = false;
+  out.style.pointerEvents = '';
+  if (wasPlaying) vid.play().catch(() => {});
+};
+
+// --- mobil: önizleme panelini sürükleyerek aç / kapat ---
+const stage = $('stage'), grip = $('grip');
+const CLOSED = 44;
+const stops = () => [CLOSED, innerHeight * 0.48, innerHeight * 0.75];
+let level = 1, from = null;
+function snap(i) {
+  level = i;
+  stage.style.setProperty('--sheet', stops()[i] + 'px');
+  stage.classList.toggle('closed', i === 0);
+}
+const openSheet = () => { if (level === 0) snap(1); };
+grip.onpointerdown = e => {
+  from = {y: e.clientY, h: stage.offsetHeight, moved: false};
+  grip.setPointerCapture(e.pointerId);
+  stage.classList.add('dragging');
+};
+grip.onpointermove = e => {
+  if (!from) return;
+  const dy = from.y - e.clientY;
+  if (Math.abs(dy) > 6) from.moved = true;
+  const h = Math.min(stops()[2], Math.max(CLOSED, from.h + dy));
+  stage.style.setProperty('--sheet', h + 'px');
+  stage.classList.toggle('closed', h < CLOSED + 40);
+};
+grip.onpointerup = grip.onpointercancel = () => {
+  if (!from) return;
+  stage.classList.remove('dragging');
+  if (!from.moved) snap(level === 0 ? 1 : 0); // dokunmak: aç / kapat
+  else {
+    const h = stage.offsetHeight, near = stops().map(s => Math.abs(s - h));
+    snap(near.indexOf(Math.min(...near)));
+  }
+  from = null;
+};
+grip.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); snap(level === 0 ? 1 : 0); } };
+addEventListener('resize', () => snap(level));
+$('file').addEventListener('change', openSheet);
+$('rec').addEventListener('click', openSheet); // kayıt sırasında önizleme görünür olsun
+addEventListener('touchstart', () => {}, {passive: true}); // iOS'ta basma animasyonu için
+</script>
+</body>
+</html>

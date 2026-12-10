@@ -1,0 +1,27 @@
+{
+  "name": "ascii-donusturucu",
+  "version": "1.0.0",
+  "description": "ASCII video donusturucu",
+  "author": "ascii",
+  "main": "main.js",
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "com.ascii.video",
+    "productName": "ASCII Dönüştürücü",
+    "files": [
+      "main.js",
+      "index.html",
+      "icon.png"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "icon.png"
+    },
+    "portable": {
+      "artifactName": "ASCII-Donusturucu.exe"
+    }
+  }
+}
